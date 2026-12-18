@@ -1,0 +1,131 @@
+{
+  "name": "garimpo · 03 Entradas no grupo (Evolution)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Entradas e saídas do grupo\n\nNa Evolution API, em cada instância, configure o **Webhook** com a *Production URL* do nó abaixo e marque o evento **GROUP_PARTICIPANTS_UPDATE**.\n\nO app soma as entradas no funil do dia e atualiza o total de membros.",
+        "width": 460,
+        "height": 220
+      },
+      "id": "c6925bf2-d55e-4700-944f-1b75f30aaf83",
+      "name": "Leia-me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "garimpo-evolution",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "b006aec4-c53f-42b1-a730-4524ccb5aa4f",
+      "name": "Webhook Evolution",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "6421efc0-dc18-405b-8e47-a72a0eb9f8be"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ⚙️ EDITE AQUI — configuração do garimpo. usada pelos outros nós\nreturn [{ json: {\n  APP_URL: 'https://garimpo.SEU-DOMINIO.com.br',      // endereço do app, sem barra no final\n  TOKEN: 'cole-aqui-o-WEBHOOK_TOKEN-do-.env',          // mesmo valor de WEBHOOK_TOKEN\n  EVOLUTION_URL: 'https://evolution.SEU-DOMINIO.com.br',\n  EVOLUTION_KEY: 'cole-aqui-a-AUTHENTICATION_API_KEY-da-Evolution',\n  SHOPEE_APP_ID: '',                                   // só para a coleta (Shopee Affiliate Open API)\n  SHOPEE_SECRET: ''\n} }];"
+      },
+      "id": "fcf6be6a-ba48-4190-94e8-acb888f0f5ab",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $('Webhook Evolution').first().json.body || {};\nconst ev = String(b.event || '').toLowerCase().replace(/_/g, '-').replace('.', '-');\nif (!ev.includes('group-participants')) return [];       // ignora outros eventos\nconst d = b.data || {};\nconst n = (d.participants || []).length || 1;\nconst acao = String(d.action || '').toLowerCase();\nif (!['add', 'remove', 'leave'].includes(acao)) return [];\nreturn [{ json: { payload: { grupo_id: d.id || d.groupJid, entraram: acao === 'add' ? n : 0, sairam: acao === 'add' ? 0 : n } } }];"
+      },
+      "id": "9f49b6f4-ea4a-4cc7-8a00-a672826d50e3",
+      "name": "Ler evento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.APP_URL }}/api/webhooks/grupo",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Garimpo-Token",
+              "value": "={{ $('Config').first().json.TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}"
+      },
+      "id": "26596df8-fd0c-4f47-bb40-3b0d81c45243",
+      "name": "Gravar no garimpo.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Evolution": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Ler evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler evento": {
+      "main": [
+        [
+          {
+            "node": "Gravar no garimpo.",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {}
+}

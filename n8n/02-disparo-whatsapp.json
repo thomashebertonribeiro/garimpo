@@ -1,0 +1,301 @@
+{
+  "name": "garimpo · 02 Disparo no grupo (Evolution)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Disparo das ofertas aprovadas\n\nRoda 5 vezes por dia (9h, 12h, 15h, 18h, 21h) e envia até **2 ofertas por afiliado** em cada horário, com 45 s de intervalo entre envios.\n\nSó sai o que o afiliado aprovou na Pauta. Ajuste horários no gatilho e a quantidade em `limite`.\n\nUse um número dedicado na Evolution API e mantenha volume baixo.",
+        "width": 480,
+        "height": 260
+      },
+      "id": "4c0ac358-6b94-408e-97d0-96ba2b16b3e7",
+      "name": "Leia-me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9,12,15,18,21 * * *"
+            }
+          ]
+        }
+      },
+      "id": "98a05828-a78f-405c-bc24-140b103456b2",
+      "name": "A cada horário de oferta",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ⚙️ EDITE AQUI — configuração do garimpo. usada pelos outros nós\nreturn [{ json: {\n  APP_URL: 'https://garimpo.SEU-DOMINIO.com.br',      // endereço do app, sem barra no final\n  TOKEN: 'cole-aqui-o-WEBHOOK_TOKEN-do-.env',          // mesmo valor de WEBHOOK_TOKEN\n  EVOLUTION_URL: 'https://evolution.SEU-DOMINIO.com.br',\n  EVOLUTION_KEY: 'cole-aqui-a-AUTHENTICATION_API_KEY-da-Evolution',\n  SHOPEE_APP_ID: '',                                   // só para a coleta (Shopee Affiliate Open API)\n  SHOPEE_SECRET: ''\n} }];"
+      },
+      "id": "ab33df77-32d8-4d72-9e6f-9e884116660d",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.APP_URL }}/api/n8n/disparos",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Garimpo-Token",
+              "value": "={{ $('Config').first().json.TOKEN }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limite",
+              "value": "2"
+            }
+          ]
+        }
+      },
+      "id": "b289e9ee-1802-4207-98f8-040c501418d1",
+      "name": "Buscar próximas ofertas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter(i => i.json && i.json.id && i.json.grupo_id);"
+      },
+      "id": "e37844da-6c58-442e-b2ec-1e26a5171b6e",
+      "name": "Só itens válidos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "03fb84d7-e13a-4ed6-b9f9-e301220e9d4a",
+      "name": "Uma por vez",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Com foto: envia imagem com legenda. Sem foto: envia só o texto.\nconst i = $json;\nconst comFoto = !!i.foto;\nreturn { json: {\n  id: i.id,\n  url: `${$('Config').first().json.EVOLUTION_URL}/message/${comFoto ? 'sendMedia' : 'sendText'}/${encodeURIComponent(i.instancia)}`,\n  body: comFoto\n    ? { number: i.grupo_id, mediatype: 'image', mimetype: 'image/jpeg', media: i.foto, caption: i.legenda, fileName: 'oferta.jpg' }\n    : { number: i.grupo_id, text: i.legenda }\n} };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "bbc2e461-fbba-460b-af3d-41414fc1aef2",
+      "name": "Montar mensagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Config').first().json.EVOLUTION_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}"
+      },
+      "id": "88f44225-3260-4dcb-938a-6945bbe2b2e2",
+      "name": "Enviar pela Evolution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.APP_URL }}/api/n8n/disparos/{{ $('Montar mensagem').item.json.id }}/enviado",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Garimpo-Token",
+              "value": "={{ $('Config').first().json.TOKEN }}"
+            }
+          ]
+        }
+      },
+      "id": "30ea7a3d-edf2-4e05-b2a5-76597bb3edd5",
+      "name": "Marcar como enviado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 45,
+        "unit": "seconds"
+      },
+      "id": "3833be48-4b14-42dd-afbd-43067b861e89",
+      "name": "Intervalo",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        80
+      ],
+      "webhookId": "fb5eda64-9de9-4e20-8e24-6a05be3fa48f"
+    }
+  ],
+  "connections": {
+    "A cada horário de oferta": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Buscar próximas ofertas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar próximas ofertas": {
+      "main": [
+        [
+          {
+            "node": "Só itens válidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Só itens válidos": {
+      "main": [
+        [
+          {
+            "node": "Uma por vez",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Uma por vez": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Montar mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar mensagem": {
+      "main": [
+        [
+          {
+            "node": "Enviar pela Evolution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar pela Evolution": {
+      "main": [
+        [
+          {
+            "node": "Marcar como enviado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar como enviado": {
+      "main": [
+        [
+          {
+            "node": "Intervalo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Intervalo": {
+      "main": [
+        [
+          {
+            "node": "Uma por vez",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {}
+}

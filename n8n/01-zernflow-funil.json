@@ -1,0 +1,131 @@
+{
+  "name": "garimpo · 01 ZernFlow → funil",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## ZernFlow → funil do dia\n\n1. Edite o nó **Config**.\n2. Ative o workflow e copie a *Production URL* do nó **Webhook ZernFlow**.\n3. No ZernFlow, na automação de comentário → DM do afiliado, adicione uma ação de **Webhook** logo depois do envio da DM, apontando para:\n\n`URL-DO-WEBHOOK?perfil=casa.garimpada&evento=comentario_dm`\n\nNo botão/link da DM, use `https://SEU-APP/g/casa.garimpada` — o app conta o clique e redireciona para o grupo.",
+        "width": 520,
+        "height": 300
+      },
+      "id": "d33a316b-8bd5-4ccf-a008-bd5cb876d338",
+      "name": "Leia-me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "garimpo-zernflow",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "56cf2f17-a986-4930-9f57-fa5ec4067b34",
+      "name": "Webhook ZernFlow",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "5abbed5c-1a34-4190-b925-1a217d609b94"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ⚙️ EDITE AQUI — configuração do garimpo. usada pelos outros nós\nreturn [{ json: {\n  APP_URL: 'https://garimpo.SEU-DOMINIO.com.br',      // endereço do app, sem barra no final\n  TOKEN: 'cole-aqui-o-WEBHOOK_TOKEN-do-.env',          // mesmo valor de WEBHOOK_TOKEN\n  EVOLUTION_URL: 'https://evolution.SEU-DOMINIO.com.br',\n  EVOLUTION_KEY: 'cole-aqui-a-AUTHENTICATION_API_KEY-da-Evolution',\n  SHOPEE_APP_ID: '',                                   // só para a coleta (Shopee Affiliate Open API)\n  SHOPEE_SECRET: ''\n} }];"
+      },
+      "id": "f8267a56-c11e-4815-800f-44be1088b8ba",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lê perfil e evento da URL (?perfil=...&evento=...) ou do corpo enviado pelo ZernFlow.\n// Se o ZernFlow mandar outros nomes de campo, ajuste as linhas abaixo.\nconst w = $('Webhook ZernFlow').first().json;\nconst qy = w.query || {}, b = w.body || {};\nconst perfil = qy.perfil || b.perfil || b.username || b.account?.username || b.contact?.instagram_username;\nconst evento = String(qy.evento || b.evento || b.event || b.type || 'comentario_dm').toLowerCase();\nif (!perfil) throw new Error('Webhook sem perfil: adicione ?perfil=seu.perfil na URL do webhook no ZernFlow');\nconst somar = {\n  comentario: { comentarios: 1 },\n  dm: { dms: 1 },\n  comentario_dm: { comentarios: 1, dms: 1 },\n  clique: { cliques: 1 }\n}[evento] || { comentarios: 1, dms: 1 };\nreturn [{ json: { payload: { perfil, somar } } }];"
+      },
+      "id": "5bc3fc51-5d02-46cb-a7d8-2effd0f8e287",
+      "name": "Mapear evento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.APP_URL }}/api/webhooks/funil",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Garimpo-Token",
+              "value": "={{ $('Config').first().json.TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}"
+      },
+      "id": "ca840230-6b8a-4857-b63e-757a29805460",
+      "name": "Gravar no garimpo.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook ZernFlow": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Mapear evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mapear evento": {
+      "main": [
+        [
+          {
+            "node": "Gravar no garimpo.",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {}
+}

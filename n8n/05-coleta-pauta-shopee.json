@@ -1,0 +1,233 @@
+{
+  "name": "garimpo · 05 Coleta da pauta (Shopee)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Coleta da pauta de amanhã\n\nTodo dia às 6h busca ofertas na **Shopee Affiliate Open API** usando a `palavra_chave_coleta` de cada afiliado e grava até 10 itens na Pauta de amanhã.\n\nPrecisa de: App ID e Secret da Open API (peça acesso no painel de afiliados) e, no n8n, a variável `NODE_FUNCTION_ALLOW_BUILTIN=crypto`.\n\nConfira os nomes dos campos na documentação do seu acesso: a Shopee muda a API às vezes.",
+        "width": 500,
+        "height": 300
+      },
+      "id": "6add6521-0e8e-47c8-9c59-03814361d781",
+      "name": "Leia-me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
+            }
+          ]
+        }
+      },
+      "id": "74b604f3-77a9-4308-99aa-7cdeb4c2d982",
+      "name": "Todo dia 6h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ⚙️ EDITE AQUI — configuração do garimpo. usada pelos outros nós\nreturn [{ json: {\n  APP_URL: 'https://garimpo.SEU-DOMINIO.com.br',      // endereço do app, sem barra no final\n  TOKEN: 'cole-aqui-o-WEBHOOK_TOKEN-do-.env',          // mesmo valor de WEBHOOK_TOKEN\n  EVOLUTION_URL: 'https://evolution.SEU-DOMINIO.com.br',\n  EVOLUTION_KEY: 'cole-aqui-a-AUTHENTICATION_API_KEY-da-Evolution',\n  SHOPEE_APP_ID: '',                                   // só para a coleta (Shopee Affiliate Open API)\n  SHOPEE_SECRET: ''\n} }];"
+      },
+      "id": "721373c7-d65c-4d49-82ca-a413da9783cf",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.APP_URL }}/api/n8n/afiliados",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Garimpo-Token",
+              "value": "={{ $('Config').first().json.TOKEN }}"
+            }
+          ]
+        }
+      },
+      "id": "24305752-8a6b-43bd-adf7-fdabb913e485",
+      "name": "Listar afiliados",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Assina a requisição: SHA256(appId + timestamp + payload + secret)\nconst crypto = require('crypto');\nconst cfg = $('Config').first().json;\nif (!cfg.SHOPEE_APP_ID || !cfg.SHOPEE_SECRET) throw new Error('Preencha SHOPEE_APP_ID e SHOPEE_SECRET no nó Config');\nreturn $input.all().filter(i => i.json.palavra_chave_coleta).map(i => {\n  const query = `{ productOfferV2(keyword: ${JSON.stringify(i.json.palavra_chave_coleta)}, sortType: 2, page: 1, limit: 40) {\n    nodes { itemId productName priceMin imageUrl offerLink ratingStar sales commissionRate } } }`;\n  const payload = JSON.stringify({ query });\n  const ts = Math.floor(Date.now() / 1000);\n  const sig = crypto.createHash('sha256').update(cfg.SHOPEE_APP_ID + ts + payload + cfg.SHOPEE_SECRET).digest('hex');\n  return { json: { afiliado_id: i.json.id, payload, auth: `SHA256 Credential=${cfg.SHOPEE_APP_ID}, Timestamp=${ts}, Signature=${sig}` } };\n});"
+      },
+      "id": "6e762997-2e31-42b5-9e5f-38ff96d3610d",
+      "name": "Montar consulta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://open-api.affiliate.shopee.com.br/graphql",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $json.auth }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.payload }}"
+      },
+      "id": "27737616-ec5f-4a8c-a8bb-92039f7990ef",
+      "name": "Shopee Open API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const af = $('Montar consulta').item.json.afiliado_id;\nconst nodes = $json.data?.productOfferV2?.nodes || [];\nif ($json.errors) throw new Error('Shopee: ' + JSON.stringify($json.errors));\nconst itens = nodes\n  .filter(n => Number(n.ratingStar) >= 4.5 && n.imageUrl && n.offerLink)\n  .sort((a, b) => (b.sales || 0) * (b.commissionRate || 0) - (a.sales || 0) * (a.commissionRate || 0))\n  .slice(0, 10)\n  .map(n => ({ titulo: n.productName, preco: Number(n.priceMin), nota: Number(Number(n.ratingStar).toFixed(1)), foto: n.imageUrl, link: n.offerLink, plataforma: 'Shopee' }));\nreturn { json: { payload: { afiliado_id: af, itens } } };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "a5663a21-09a4-47af-89a2-114a481a0bd0",
+      "name": "Escolher 10 itens",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.APP_URL }}/api/webhooks/pauta",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Garimpo-Token",
+              "value": "={{ $('Config').first().json.TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}"
+      },
+      "id": "361c335d-bfe3-416a-a074-ff55493d8d17",
+      "name": "Gravar pauta de amanhã",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Todo dia 6h": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Listar afiliados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Listar afiliados": {
+      "main": [
+        [
+          {
+            "node": "Montar consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar consulta": {
+      "main": [
+        [
+          {
+            "node": "Shopee Open API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shopee Open API": {
+      "main": [
+        [
+          {
+            "node": "Escolher 10 itens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escolher 10 itens": {
+      "main": [
+        [
+          {
+            "node": "Gravar pauta de amanhã",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {}
+}

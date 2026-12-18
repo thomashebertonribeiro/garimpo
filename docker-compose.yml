@@ -1,0 +1,61 @@
+# garimpo. — app + banco. O n8n você já tem; a Evolution API é opcional aqui.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: garimpo
+      POSTGRES_USER: garimpo
+      POSTGRES_PASSWORD: ${DB_SENHA}
+      TZ: America/Sao_Paulo
+    volumes:
+      - garimpo_db:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/02-evolution.sql:/docker-entrypoint-initdb.d/02-evolution.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U garimpo -d garimpo"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: ./app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://garimpo:${DB_SENHA}@db:5432/garimpo
+      JWT_SECRET: ${JWT_SECRET}
+      WEBHOOK_TOKEN: ${WEBHOOK_TOKEN}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_SENHA: ${ADMIN_SENHA}
+      COOKIE_SECURE: "true"
+    container_name: garimpo-app
+    ports:
+      - "127.0.0.1:3010:3000"   # acesso local para teste: curl http://127.0.0.1:3010/api/saude
+    networks:
+      - default
+      - proxy                   # rede do Nginx Proxy Manager: o proxy chama o app por "garimpo-app:3000"
+
+  # Descomente se ainda não tiver a Evolution API rodando na VPS.
+  # evolution:
+  #   image: evoapicloud/evolution-api:latest
+  #   restart: unless-stopped
+  #   environment:
+  #     SERVER_URL: https://evolution.SEU-DOMINIO.com.br
+  #     AUTHENTICATION_API_KEY: ${EVOLUTION_KEY}
+  #     DATABASE_PROVIDER: postgresql
+  #     DATABASE_CONNECTION_URI: postgresql://garimpo:${DB_SENHA}@db:5432/evolution
+  #   ports:
+  #     - "127.0.0.1:8080:8080"
+  #   volumes:
+  #     - evolution_instances:/evolution/instances
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK}      # rede do Nginx Proxy Manager (veja o README)
+
+volumes:
+  garimpo_db:
+  # evolution_instances:

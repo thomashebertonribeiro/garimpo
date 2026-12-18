@@ -1,0 +1,238 @@
+{
+  "name": "garimpo · 04 Contagem de membros (diária)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Contagem exata de membros\n\nUma vez por dia (23h50) pergunta à Evolution API quantas pessoas há em cada grupo e corrige o número no app.",
+        "width": 420,
+        "height": 180
+      },
+      "id": "f6ce2ed4-7975-4bbb-8a7e-6e0ada6fb642",
+      "name": "Leia-me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "50 23 * * *"
+            }
+          ]
+        }
+      },
+      "id": "bbce2c71-d59f-4588-ab96-3a42be8e94e3",
+      "name": "Todo dia 23h50",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ⚙️ EDITE AQUI — configuração do garimpo. usada pelos outros nós\nreturn [{ json: {\n  APP_URL: 'https://garimpo.SEU-DOMINIO.com.br',      // endereço do app, sem barra no final\n  TOKEN: 'cole-aqui-o-WEBHOOK_TOKEN-do-.env',          // mesmo valor de WEBHOOK_TOKEN\n  EVOLUTION_URL: 'https://evolution.SEU-DOMINIO.com.br',\n  EVOLUTION_KEY: 'cole-aqui-a-AUTHENTICATION_API_KEY-da-Evolution',\n  SHOPEE_APP_ID: '',                                   // só para a coleta (Shopee Affiliate Open API)\n  SHOPEE_SECRET: ''\n} }];"
+      },
+      "id": "88a0d14b-28a3-46c7-b091-66ee292d86ae",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.APP_URL }}/api/n8n/afiliados",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Garimpo-Token",
+              "value": "={{ $('Config').first().json.TOKEN }}"
+            }
+          ]
+        }
+      },
+      "id": "5cf5e9bc-c419-4478-9742-b17ba7e7d8cc",
+      "name": "Listar afiliados",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter(i => i.json.evolution_instancia && i.json.whatsapp_grupo_id);"
+      },
+      "id": "d5fe4582-c4d8-4fb8-8603-4a19d1ac7911",
+      "name": "Afiliados com grupo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.EVOLUTION_URL }}/group/findGroupInfos/{{ encodeURIComponent($json.evolution_instancia) }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Config').first().json.EVOLUTION_KEY }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "groupJid",
+              "value": "={{ $json.whatsapp_grupo_id }}"
+            }
+          ]
+        }
+      },
+      "id": "38c1072c-49f7-4469-b2a7-3d398c739e8d",
+      "name": "Info do grupo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const a = $('Afiliados com grupo').item.json;\nconst membros = $json.size ?? ($json.participants || []).length;\nreturn { json: { payload: { afiliado_id: a.id, membros } } };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "b20bfc40-706c-4d64-badc-6c6caab70e54",
+      "name": "Montar contagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.APP_URL }}/api/webhooks/membros",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Garimpo-Token",
+              "value": "={{ $('Config').first().json.TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}"
+      },
+      "id": "4c28ad89-8451-4f32-99d8-06758e0854cb",
+      "name": "Gravar no garimpo.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Todo dia 23h50": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Listar afiliados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Listar afiliados": {
+      "main": [
+        [
+          {
+            "node": "Afiliados com grupo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Afiliados com grupo": {
+      "main": [
+        [
+          {
+            "node": "Info do grupo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Info do grupo": {
+      "main": [
+        [
+          {
+            "node": "Montar contagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar contagem": {
+      "main": [
+        [
+          {
+            "node": "Gravar no garimpo.",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {}
+}
